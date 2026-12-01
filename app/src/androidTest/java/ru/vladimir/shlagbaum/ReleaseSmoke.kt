@@ -75,11 +75,11 @@ class ReleaseSmoke : Instrumentation() {
         assertText("О приложении")
         assertText("Политика конфиденциальности")
         screenshot("03-about")
-        val privacy = uiAutomation.rootInActiveWindow.findAccessibilityNodeInfosByText("Политика конфиденциальности")
-            .first { it.text?.toString()?.equals("Политика конфиденциальности", ignoreCase = true) == true }
-        check(privacy.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))
+        clickText("Политика конфиденциальности")
         assertText("Android Keystore")
-        uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        clickText("Закрыть")
+        assertText("Android Keystore", visible = false)
+        runOnMainSync { main.finish() }
 
         Prefs.setCount(ctx, 4)
         Prefs.setName(ctx, 0, "Двор")
@@ -92,7 +92,7 @@ class ReleaseSmoke : Instrumentation() {
         Prefs.setIcon(ctx, 3, 5)
         Prefs.setMode(ctx, Prefs.MODE_BOTH)
         val panel = launch(PanelActivity::class.java)
-        assertText("Настройки")
+        assertText("Парковка")
         waitForIdleSync()
         runOnMainSync {
             for (name in listOf("Парковка", "Шлагбаум")) {
@@ -110,7 +110,7 @@ class ReleaseSmoke : Instrumentation() {
 
     private fun runLandscapeCheck() {
         val panel = launch(PanelActivity::class.java)
-        assertText("Настройки")
+        assertText("Парковка")
         waitForIdleSync()
         runOnMainSync {
             val config = panel.resources.configuration
@@ -151,15 +151,24 @@ class ReleaseSmoke : Instrumentation() {
         return null
     }
 
-    private fun assertText(text: String) {
+    private fun clickText(text: String) {
+        val node = uiAutomation.rootInActiveWindow.findAccessibilityNodeInfosByText(text).first {
+            it.isClickable && it.text?.toString().equals(text, ignoreCase = true)
+        }
+        check(node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) {
+            "Не удалось нажать кнопку $text"
+        }
+    }
+
+    private fun assertText(text: String, visible: Boolean = true) {
         val deadline = SystemClock.uptimeMillis() + 8_000
         while (SystemClock.uptimeMillis() < deadline) {
             waitForIdleSync()
             val root = uiAutomation.rootInActiveWindow
-            if (root?.findAccessibilityNodeInfosByText(text).orEmpty().isNotEmpty()) return
+            if (root != null && root.findAccessibilityNodeInfosByText(text).isNotEmpty() == visible) return
             SystemClock.sleep(150)
         }
-        error("Нет текста на экране: $text")
+        error("Видимость текста «$text» не соответствует ожидаемой")
     }
 
     private fun screenshot(name: String) {
