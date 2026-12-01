@@ -4,3 +4,6 @@ local.properties
 .idea/
 *.iml
 *.jks
+*.keystore
+/.private/
+/release-output/

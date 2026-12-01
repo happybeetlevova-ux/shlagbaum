@@ -50,7 +50,7 @@ open class BarrierWidget : AppWidgetProvider() {
                 v.setTextViewText(labelMulti[i], name)
                 v.setViewVisibility(label[i], if (showText && !multi) View.VISIBLE else View.GONE)
                 v.setViewVisibility(labelMulti[i], if (showText && multi) View.VISIBLE else View.GONE)
-                v.setContentDescription(btn[i], Prefs.name(ctx, i))
+                v.setContentDescription(btn[i], name)
 
                 val intent = Intent(ctx, CallActivity::class.java)
                     .putExtra(CallActivity.EXTRA_INDEX, i)
