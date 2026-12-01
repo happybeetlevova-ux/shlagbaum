@@ -8,18 +8,26 @@ adb="$ANDROID_HOME/platform-tools/adb"
 image='system-images;android-35;google_apis;x86_64'
 avd=shlagbaum-api35
 device=emulator-5554
+export ANDROID_AVD_HOME="$RUNNER_TEMP/shlagbaum-avd"
+mkdir -p "$ANDROID_AVD_HOME"
 
 sudo install -m 0644 /dev/null /etc/udev/rules.d/99-kvm.rules
 printf '%s\n' 'KERNEL=="kvm", GROUP="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
 sudo udevadm control --reload-rules
 sudo udevadm trigger --name-match=kvm
 "$sdkmanager" "$image"
-printf 'no\n' | "$avdmanager" create avd --name "$avd" --package "$image"
+printf 'no\n' | "$avdmanager" create avd --name "$avd" --package "$image" \
+  --device pixel_2 --path "$ANDROID_AVD_HOME/$avd.avd"
+test -r "$ANDROID_AVD_HOME/$avd.ini"
+"$emulator" -list-avds | grep -Fx "$avd"
 "$emulator" -avd "$avd" -port 5554 -no-window -no-snapshot -no-audio \
   -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
 emulator_pid=$!
 trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
-if ! timeout 240 bash -c 'while [[ "$("$1" -s "$2" shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" != "1" ]]; do sleep 2; done' _ "$adb" "$device"; then
+if ! timeout 240 bash -c 'until [[ "$(timeout 5 "$1" -s "$2" shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == 1 ]]; do
+  kill -0 "$3" 2>/dev/null || exit 1
+  sleep 2
+done' _ "$adb" "$device" "$emulator_pid"; then
   tail -80 "$RUNNER_TEMP/emulator.log"
   exit 1
 fi
@@ -33,7 +41,7 @@ for flag in window_animation_scale transition_animation_scale animator_duration_
 done
 "$adb" -s "$device" install app/build/outputs/apk/debug/app-debug.apk
 "$adb" -s "$device" install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-"$adb" -s "$device" shell am instrument -w \
+timeout 120 "$adb" -s "$device" shell am instrument -w \
   ru.vladimir.shlagbaum.test/ru.vladimir.shlagbaum.ReleaseSmoke | tee "$RUNNER_TEMP/release-smoke.txt"
 grep -q RELEASE_SMOKE_OK "$RUNNER_TEMP/release-smoke.txt"
 

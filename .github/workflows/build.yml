@@ -71,6 +71,7 @@ jobs:
           retention-days: 7
       - name: Проверить сценарии на эмуляторе и снять экраны
         if: github.event_name != 'pull_request'
+        timeout-minutes: 10
         run: bash tools/emulator-check.sh
       - name: Сохранить скриншоты для RuStore
         if: github.event_name != 'pull_request'
