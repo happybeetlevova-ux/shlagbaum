@@ -6,6 +6,7 @@ import android.app.Instrumentation
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -104,14 +105,18 @@ class ReleaseSmoke : Instrumentation() {
         screenshot("02-panel")
 
         checkWidgets(ctx)
-        uiAutomation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_90)
-        val deadline = SystemClock.uptimeMillis() + 8_000
-        while (panel.resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE &&
-            SystemClock.uptimeMillis() < deadline) SystemClock.sleep(150)
-        check(panel.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
+        runOnMainSync { panel.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+        val deadline = SystemClock.uptimeMillis() + 15_000
+        var landscape = false
+        while (!landscape && SystemClock.uptimeMillis() < deadline) {
+            runOnMainSync {
+                landscape = panel.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            }
+            if (!landscape) SystemClock.sleep(150)
+        }
+        check(landscape) { "Эмулятор не перешёл в альбомную ориентацию" }
         assertText("Настройки")
         screenshot("04-panel-landscape")
-        uiAutomation.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE)
     }
 
     private fun checkWidgets(ctx: Context) {

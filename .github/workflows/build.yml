@@ -70,13 +70,14 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Проверить сценарии на эмуляторе и снять экраны
+        id: smoke
         if: github.event_name != 'pull_request'
         timeout-minutes: 10
         run: bash tools/emulator-check.sh
       - name: Сохранить скриншоты для RuStore
-        if: github.event_name != 'pull_request'
+        if: always() && github.event_name != 'pull_request' && (steps.smoke.conclusion == 'success' || steps.smoke.conclusion == 'failure')
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
           name: shlagbaum-rustore-screenshots
           path: build/rustore-screenshots/
-          if-no-files-found: error
+          if-no-files-found: warn

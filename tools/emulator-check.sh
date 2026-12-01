@@ -41,13 +41,21 @@ for flag in window_animation_scale transition_animation_scale animator_duration_
 done
 "$adb" -s "$device" install app/build/outputs/apk/debug/app-debug.apk
 "$adb" -s "$device" install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-timeout 120 "$adb" -s "$device" shell am instrument -w \
-  ru.vladimir.shlagbaum.test/ru.vladimir.shlagbaum.ReleaseSmoke | tee "$RUNNER_TEMP/release-smoke.txt"
-grep -q RELEASE_SMOKE_OK "$RUNNER_TEMP/release-smoke.txt"
+passed=true
+if ! timeout 120 "$adb" -s "$device" shell am instrument -w \
+  ru.vladimir.shlagbaum.test/ru.vladimir.shlagbaum.ReleaseSmoke | tee "$RUNNER_TEMP/release-smoke.txt"; then
+  passed=false
+fi
 
 mkdir -p build/rustore-screenshots
 for name in 01-settings 02-panel 03-about 04-panel-landscape; do
-  "$adb" -s "$device" exec-out run-as ru.vladimir.shlagbaum cat "files/$name.png" \
-    > "build/rustore-screenshots/$name.png"
-  test -s "build/rustore-screenshots/$name.png"
+  if "$adb" -s "$device" shell run-as ru.vladimir.shlagbaum test -s "files/$name.png"; then
+    "$adb" -s "$device" exec-out run-as ru.vladimir.shlagbaum cat "files/$name.png" \
+      > "build/rustore-screenshots/$name.png"
+    test -s "build/rustore-screenshots/$name.png"
+  else
+    passed=false
+  fi
 done
+test "$passed" = true
+grep -q RELEASE_SMOKE_OK "$RUNNER_TEMP/release-smoke.txt"
