@@ -91,6 +91,16 @@ class ReleaseSmoke : Instrumentation() {
         Prefs.setMode(ctx, Prefs.MODE_BOTH)
         val panel = launch(PanelActivity::class.java)
         assertText("Настройки")
+        waitForIdleSync()
+        runOnMainSync {
+            for (name in listOf("Парковка", "Шлагбаум")) {
+                val label = checkNotNull(findLabel(panel.window.decorView, name, requireAutoSize = true))
+                val textLayout = checkNotNull(label.layout)
+                check(textLayout.lineCount == 1 && textLayout.getEllipsisCount(0) == 0) {
+                    "Подпись не помещается на узкой панели: $name"
+                }
+            }
+        }
         screenshot("02-panel")
 
         checkWidgets(ctx)
@@ -123,10 +133,13 @@ class ReleaseSmoke : Instrumentation() {
         return startActivitySync(intent)
     }
 
-    private fun findLabel(view: View, text: String): TextView? {
-        if (view is TextView && view.text.toString().equals(text, ignoreCase = true)) return view
+    private fun findLabel(view: View, text: String, requireAutoSize: Boolean = false): TextView? {
+        if (view is TextView && view.text.toString().equals(text, ignoreCase = true) &&
+            (!requireAutoSize || view.autoSizeTextType == TextView.AUTO_SIZE_TEXT_TYPE_UNIFORM)) return view
         if (view is ViewGroup) {
-            for (index in 0 until view.childCount) findLabel(view.getChildAt(index), text)?.let { return it }
+            for (index in 0 until view.childCount) {
+                findLabel(view.getChildAt(index), text, requireAutoSize)?.let { return it }
+            }
         }
         return null
     }

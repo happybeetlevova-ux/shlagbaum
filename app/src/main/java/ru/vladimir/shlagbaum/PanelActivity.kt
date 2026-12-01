@@ -7,6 +7,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -111,10 +112,13 @@ class PanelActivity : Activity() {
             scaleType = ImageView.ScaleType.FIT_CENTER
         }, LinearLayout.LayoutParams(dp(64), 0, 1f))
         if (showText) b.addView(TextView(this).apply {
-            text = Prefs.name(this@PanelActivity, i)
+            val name = Prefs.name(this@PanelActivity, i)
+            text = name
             setTextColor(Color.WHITE); setTypeface(typeface, Typeface.BOLD)
-            gravity = Gravity.CENTER; maxLines = 2
-            setAutoSizeTextTypeUniformWithConfiguration(14, 40, 1, TypedValue.COMPLEX_UNIT_SP)
+            gravity = Gravity.CENTER
+            maxLines = if (name.any { it.isWhitespace() }) 2 else 1
+            ellipsize = TextUtils.TruncateAt.END
+            setAutoSizeTextTypeUniformWithConfiguration(10, 40, 1, TypedValue.COMPLEX_UNIT_SP)
         }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
 
         return LinearLayout(this).apply {
