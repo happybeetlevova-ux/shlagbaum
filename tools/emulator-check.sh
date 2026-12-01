@@ -41,9 +41,20 @@ for flag in window_animation_scale transition_animation_scale animator_duration_
 done
 "$adb" -s "$device" install app/build/outputs/apk/debug/app-debug.apk
 "$adb" -s "$device" install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+run_smoke() {
+  local mode="$1" log="$RUNNER_TEMP/release-smoke-$1.txt"
+  if ! timeout 120 "$adb" -s "$device" shell am instrument -w -e mode "$mode" \
+    ru.vladimir.shlagbaum.test/ru.vladimir.shlagbaum.ReleaseSmoke | tee "$log"; then
+    return 1
+  fi
+  grep -q RELEASE_SMOKE_OK "$log"
+}
+
 passed=true
-if ! timeout 120 "$adb" -s "$device" shell am instrument -w \
-  ru.vladimir.shlagbaum.test/ru.vladimir.shlagbaum.ReleaseSmoke | tee "$RUNNER_TEMP/release-smoke.txt"; then
+if run_smoke portrait; then
+  "$adb" -s "$device" shell wm size 1280x720
+  run_smoke landscape || passed=false
+else
   passed=false
 fi
 
@@ -58,4 +69,3 @@ for name in 01-settings 02-panel 03-about 04-panel-landscape; do
   fi
 done
 test "$passed" = true
-grep -q RELEASE_SMOKE_OK "$RUNNER_TEMP/release-smoke.txt"

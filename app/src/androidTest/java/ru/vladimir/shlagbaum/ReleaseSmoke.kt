@@ -6,7 +6,6 @@ import android.app.Instrumentation
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -20,15 +19,17 @@ import java.io.File
 
 /** Запускается только на чистом эмуляторе CI. Исходящих вызовов не делает. */
 class ReleaseSmoke : Instrumentation() {
+    private var landscapeOnly = false
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        landscapeOnly = arguments?.getString("mode") == "landscape"
         start()
     }
 
     override fun onStart() {
         try {
-            runChecks()
+            if (landscapeOnly) runLandscapeCheck() else runChecks()
             finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "RELEASE_SMOKE_OK") })
         } catch (failure: Throwable) {
             finish(Activity.RESULT_CANCELED, Bundle().apply { putString("stream", failure.stackTraceToString()) })
@@ -105,17 +106,18 @@ class ReleaseSmoke : Instrumentation() {
         screenshot("02-panel")
 
         checkWidgets(ctx)
-        runOnMainSync { panel.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
-        val deadline = SystemClock.uptimeMillis() + 15_000
-        var landscape = false
-        while (!landscape && SystemClock.uptimeMillis() < deadline) {
-            runOnMainSync {
-                landscape = panel.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-            }
-            if (!landscape) SystemClock.sleep(150)
-        }
-        check(landscape) { "Эмулятор не перешёл в альбомную ориентацию" }
+    }
+
+    private fun runLandscapeCheck() {
+        val panel = launch(PanelActivity::class.java)
         assertText("Настройки")
+        waitForIdleSync()
+        runOnMainSync {
+            val config = panel.resources.configuration
+            check(config.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+                "Ожидался альбомный экран, получен ${config.screenWidthDp}×${config.screenHeightDp} dp"
+            }
+        }
         screenshot("04-panel-landscape")
     }
 
