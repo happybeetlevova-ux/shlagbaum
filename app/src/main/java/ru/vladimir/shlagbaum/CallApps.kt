@@ -8,13 +8,10 @@ import android.net.Uri
 import android.os.Build
 import android.telecom.TelecomManager
 
-/**
- * Приложения, которые умеют звонить по номеру. На магнитоле это обычно
- * Bluetooth-«Телефон», который звонит через подключённый смартфон.
- */
+/** Системное телефонное приложение, включая звонилку магнитолы. */
 object CallApps {
-
-    data class App(val pkg: String, val label: String)
+    private const val SYSTEM_HANDLER = PackageManager.MATCH_DEFAULT_ONLY or PackageManager.MATCH_SYSTEM_ONLY
+    data class PhoneRoute(val dial: Intent?, val call: Intent?)
 
     fun hasTelephony(ctx: Context): Boolean {
         val pm = ctx.packageManager
@@ -22,40 +19,43 @@ object CallApps {
             (Build.VERSION.SDK_INT < 33 || pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_CALLING))
     }
 
-    fun dialIntent(ctx: Context, uri: Uri, pkg: String? = null): Intent? {
-        val intent = Intent(Intent.ACTION_DIAL, uri)
-        if (pkg != null) {
-            return intent.setPackage(pkg).takeIf { it.resolveActivity(ctx.packageManager) != null }
-        }
+    fun phoneRoute(ctx: Context, uri: Uri): PhoneRoute? {
         val pm = ctx.packageManager
-        val defaultApp = try {
-            ctx.getSystemService(TelecomManager::class.java)?.defaultDialerPackage
+        val telecom = ctx.getSystemService(TelecomManager::class.java)
+        val systemDialer = if (Build.VERSION.SDK_INT >= 29) phonePackage { telecom?.systemDialerPackage } else null
+        if (systemDialer != null) {
+            routeInPackage(pm, uri, systemDialer)?.let { return it }
+        }
+
+        // Телефон умеет открыть пустую клавиатуру. Действия банка только с tel: сюда не попадут.
+        val candidates = pm.queryIntentActivities(Intent(Intent.ACTION_DIAL), SYSTEM_HANDLER)
+            .filter { it.activityInfo.exported && it.activityInfo.packageName != ctx.packageName }
+            .map { it.activityInfo.packageName }
+            .distinct()
+        val defaultDialer = phonePackage { telecom?.defaultDialerPackage }
+        if (defaultDialer != null && defaultDialer in candidates) {
+            routeInPackage(pm, uri, defaultDialer)?.let { return it }
+        }
+        return candidates.mapNotNull { routeInPackage(pm, uri, it) }.singleOrNull()
+    }
+
+    private inline fun phonePackage(query: () -> String?): String? =
+        try {
+            query()?.takeIf { it.isNotBlank() }
         } catch (_: UnsupportedOperationException) {
             null
         } catch (_: SecurityException) {
             null
         }
-        if (!defaultApp.isNullOrEmpty()) {
-            val defaultIntent = Intent(intent).setPackage(defaultApp)
-            if (defaultIntent.resolveActivity(pm) != null) return defaultIntent
-        }
-        val system = pm.queryIntentActivities(intent,
-            PackageManager.MATCH_DEFAULT_ONLY or PackageManager.MATCH_SYSTEM_ONLY)
-        return system.map { it.activityInfo.packageName }.distinct().singleOrNull()?.let { intent.setPackage(it) }
-    }
 
-    fun list(ctx: Context): List<App> {
-        val pm = ctx.packageManager
-        val uri = Uri.parse("tel:100")
-        val found = linkedMapOf<String, String>()
-        for (action in arrayOf(Intent.ACTION_CALL, Intent.ACTION_DIAL)) {
-            pm.queryIntentActivities(Intent(action, uri), PackageManager.MATCH_DEFAULT_ONLY).forEach {
-                val pkg = it.activityInfo.packageName
-                if (it.activityInfo.exported && pkg != ctx.packageName && pkg !in found)
-                    found[pkg] = it.loadLabel(pm).toString()
-            }
+    private fun routeInPackage(pm: PackageManager, uri: Uri, pkg: String): PhoneRoute? {
+        fun intentFor(action: String): Intent? {
+            val intent = Intent(action, uri).setPackage(pkg)
+            return intent.takeIf { pm.resolveActivity(it, SYSTEM_HANDLER)?.activityInfo?.exported == true }
         }
-        return found.map { App(it.key, it.value) }
+        val dial = intentFor(Intent.ACTION_DIAL)
+        val call = intentFor(Intent.ACTION_CALL)
+        return if (dial != null || call != null) PhoneRoute(dial, call) else null
     }
 
     fun launch(ctx: Context, intent: Intent): Boolean = try {

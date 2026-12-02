@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
-    <!-- Чтобы видеть приложения для звонков (Bluetooth-«Телефон» на магнитоле) -->
+    <!-- Проверка системной звонилки и её действий набора номера -->
     <queries>
         <intent>
             <action android:name="android.intent.action.CALL" />
@@ -15,6 +15,9 @@
         <intent>
             <action android:name="android.intent.action.DIAL" />
             <data android:scheme="tel" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
         </intent>
     </queries>
 

@@ -51,22 +51,16 @@ class CallActivity : Activity() {
         }
 
         val uri = Uri.fromParts("tel", number, null)
-        val app = Prefs.callApp(this).takeIf { it.isNotEmpty() }
-        val dial = CallApps.dialIntent(this, uri, app)
-        if (app != null) {
-            val call = Intent(Intent.ACTION_CALL, uri).setPackage(app)
-            val canCall = call.resolveActivity(packageManager) != null
-            when {
-                canCall && hasCallPermission() && CallApps.launch(this, call) -> finish()
-                canCall && !hasCallPermission() -> explainPermission(dial)
-                dial != null && CallApps.launch(this, dial) -> finish()
-                else -> openSettings("Выбранное приложение для звонков недоступно. Проверьте Bluetooth и настройки.")
-            }
-            return
-        }
+        val phone = CallApps.phoneRoute(this, uri)
+        val dial = phone?.dial
         if (!CallApps.hasTelephony(this)) {
-            if (dial != null && CallApps.launch(this, dial)) finish()
-            else openSettings("Подключите телефон по Bluetooth и выберите приложение для звонков в настройках.")
+            val call = phone?.call
+            when {
+                call != null && hasCallPermission() && CallApps.launch(this, call) -> finish()
+                call != null && !hasCallPermission() -> explainPermission(dial)
+                dial != null && CallApps.launch(this, dial) -> finish()
+                else -> done("Телефон на магнитоле недоступен. Проверьте подключение по Bluetooth.")
+            }
             return
         }
         if (!hasCallPermission()) {

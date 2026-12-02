@@ -263,7 +263,7 @@ class MainActivity : Activity() {
             .show()
     }
 
-    /** Настройки для магнитолы: экран с кнопками и приложение для звонков. */
+    /** Настройки крупной панели. Вызовы обрабатывает системный телефон. */
     private fun carBlock(): View {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         box.addView(header("Магнитола и экран с кнопками"), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
@@ -279,27 +279,12 @@ class MainActivity : Activity() {
             setOnClickListener { startActivity(Intent(this@MainActivity, PanelActivity::class.java)) }
         })
 
-        box.addView(label("Через какое приложение звонить"))
-        val apps = CallApps.list(this)
-        val saved = Prefs.callApp(this)
-        val options = mutableListOf("" to "Автоматически")
-        apps.forEach { options += it.pkg to "${it.label}  (${it.pkg})" }
-        if (saved.isNotEmpty() && apps.none { it.pkg == saved }) options += saved to "$saved — не найдено"
-        val group = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
-        options.forEachIndexed { k, (pkg, t) ->
-            group.addView(RadioButton(this).apply {
-                id = 5000 + k; text = t; textSize = 14f; isChecked = pkg == saved
-            })
-        }
-        group.setOnCheckedChangeListener { _, id ->
-            options.getOrNull(id - 5000)?.let { Prefs.setCallApp(this, it.first) }
-        }
-        box.addView(group)
+        box.addView(label("Приложение для звонков"))
+        box.addView(TextView(this).apply { text = getString(R.string.system_phone); textSize = 15f })
         box.addView(hint(if (CallApps.hasTelephony(this))
-            "На телефоне оставьте «Автоматически». На магнитоле выберите её Bluetooth-«Телефон»."
+            "Звонки выполняет системный телефон Android."
         else
-            "Для магнитолы подключите телефон по Bluetooth и выберите приложение звонков магнитолы. " +
-                "Если номер открылся в приложении телефона, подтвердите вызов вручную."))
+            "Подключите смартфон по Bluetooth. Если открылась клавиатура телефона, подтвердите вызов вручную."))
         return box
     }
 

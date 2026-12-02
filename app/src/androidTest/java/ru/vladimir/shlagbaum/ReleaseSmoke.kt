@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
@@ -41,7 +42,9 @@ class ReleaseSmoke : Instrumentation() {
         val prefs = ctx.getSharedPreferences("barriers", Context.MODE_PRIVATE)
         check(prefs.all.isEmpty()) { "Для теста требуется чистая установка" }
         val sample = "+1 (202) 555-0138"
-        check(prefs.edit().putString("phone_0", sample).putString("phone_5", sample).commit())
+        val testHandler = context.packageName
+        check(prefs.edit().putString("phone_0", sample).putString("phone_5", sample)
+            .putString("call_app", testHandler).commit())
         Prefs.setStartPanel(ctx, false)
         val main = startActivitySync(Intent(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_LAUNCHER)
@@ -61,10 +64,27 @@ class ReleaseSmoke : Instrumentation() {
         Prefs.setPhone(ctx, 5, "")
         check(Prefs.phone(ctx, 5).isEmpty() && !prefs.contains("encrypted_phone_5"))
 
+        val uri = Uri.fromParts("tel", "+12025550138", null)
+        val allHandlers = ctx.packageManager.queryIntentActivities(
+            Intent(Intent.ACTION_DIAL, uri), PackageManager.MATCH_DEFAULT_ONLY)
+        check(allHandlers.any { it.activityInfo.packageName == testHandler }) {
+            "Видимый тестовый обработчик tel: не зарегистрирован"
+        }
+        val dial = checkNotNull(CallApps.phoneRoute(ctx, uri)?.dial) { "Не найден системный телефон" }
+        check(dial.`package` != null && dial.`package` != testHandler)
+        check(dial.action == Intent.ACTION_DIAL && dial.data == uri)
+        runOnMainSync {
+            val settings = main.window.decorView
+            check(findLabel(settings, "Через какое приложение звонить") == null)
+            check(findLabel(settings, "Приложение для звонков") != null)
+            check(findLabel(settings, ctx.getString(R.string.system_phone)) != null)
+        }
+
         assertText("Количество кнопок")
         screenshot("01-settings")
         val call = launch(CallActivity::class.java, CallActivity.EXTRA_INDEX, 0)
         assertText("Прямой звонок")
+        assertText("Открыть номер")
         check(ctx.checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED)
         runOnMainSync { call.finish() }
 
