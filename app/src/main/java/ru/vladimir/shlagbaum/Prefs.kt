@@ -44,28 +44,61 @@ object Prefs {
         return if (ic > 0) ICON_NAMES[ic] else "Шлагбаум ${i + 1}"
     }
 
-    fun phone(ctx: Context, i: Int): String = sp(ctx).getString("phone_$i", "") ?: ""
-    fun color(ctx: Context, i: Int): Int = sp(ctx).getInt("color_$i", i % COLORS.size)
-    fun icon(ctx: Context, i: Int): Int = sp(ctx).getInt("icon_$i", 0)
+    @Synchronized
+    fun migrateNumbers(ctx: Context) {
+        val settings = sp(ctx)
+        val legacy = (0 until MAX).filter { settings.contains("phone_$it") }
+        if (legacy.isEmpty()) return
+        val update = settings.edit()
+        for (i in legacy) {
+            val field = "encrypted_phone_$i"
+            val number = settings.getString("phone_$i", "").orEmpty()
+            if (number.isNotBlank() && !settings.contains(field)) {
+                update.putString(field, NumberVault.encrypt(field, number))
+            }
+            update.remove("phone_$i")
+        }
+        if (!update.commit()) throw NumberStorageException()
+    }
+
+    @Synchronized
+    fun phone(ctx: Context, i: Int): String {
+        migrateNumbers(ctx)
+        val field = "encrypted_phone_$i"
+        val value = sp(ctx).getString(field, null) ?: return ""
+        return NumberVault.decrypt(field, value)
+    }
+
+    fun color(ctx: Context, i: Int): Int =
+        sp(ctx).getInt("color_$i", i % COLORS.size).takeIf { it in COLORS.indices } ?: i % COLORS.size
+    fun icon(ctx: Context, i: Int): Int = sp(ctx).getInt("icon_$i", 0).coerceIn(ICONS.indices)
     /** С какой SIM звонить: -1 — как в телефоне, иначе номер слота с нуля. */
     fun sim(ctx: Context, i: Int): Int = sp(ctx).getInt("sim_$i", -1)
     fun setSim(ctx: Context, i: Int, v: Int) = sp(ctx).edit().putInt("sim_$i", v).apply()
-
-    /** Приложение для звонков ("" — автоматически). Нужно для магнитол. */
-    fun callApp(ctx: Context): String = sp(ctx).getString("call_app", "") ?: ""
-    fun setCallApp(ctx: Context, v: String) = sp(ctx).edit().putString("call_app", v).apply()
 
     /** Открывать экран с кнопками при запуске. На магнитоле — по умолчанию да. */
     fun startPanel(ctx: Context): Boolean =
         sp(ctx).getBoolean("start_panel", !CallApps.hasTelephony(ctx))
     fun setStartPanel(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("start_panel", v).apply()
 
-    fun mode(ctx: Context): Int = sp(ctx).getInt("mode", MODE_TEXT)
+    fun callPermissionAsked(ctx: Context): Boolean = sp(ctx).getBoolean("asked_call_permission", false)
+    fun markCallPermissionAsked(ctx: Context) = sp(ctx).edit().putBoolean("asked_call_permission", true).apply()
+    fun simPermissionAsked(ctx: Context): Boolean = sp(ctx).getBoolean("asked_sim_permission", false)
+    fun markSimPermissionAsked(ctx: Context) = sp(ctx).edit().putBoolean("asked_sim_permission", true).apply()
+
+    fun mode(ctx: Context): Int = sp(ctx).getInt("mode", MODE_TEXT).coerceIn(MODE_TEXT, MODE_BOTH)
     /** Сколько кнопок показывать на виджете (1–6, по умолчанию 3). */
     fun count(ctx: Context): Int = sp(ctx).getInt("count", 3).coerceIn(1, MAX)
 
     fun setName(ctx: Context, i: Int, v: String) = sp(ctx).edit().putString("name_$i", v).apply()
-    fun setPhone(ctx: Context, i: Int, v: String) = sp(ctx).edit().putString("phone_$i", v).apply()
+    @Synchronized
+    fun setPhone(ctx: Context, i: Int, value: String) {
+        val field = "encrypted_phone_$i"
+        val update = sp(ctx).edit().remove("phone_$i")
+        if (value.isBlank()) update.remove(field)
+        else update.putString(field, NumberVault.encrypt(field, value))
+        update.apply()
+    }
     fun setColor(ctx: Context, i: Int, v: Int) = sp(ctx).edit().putInt("color_$i", v).apply()
     fun setIcon(ctx: Context, i: Int, v: Int) = sp(ctx).edit().putInt("icon_$i", v).apply()
     fun setMode(ctx: Context, v: Int) = sp(ctx).edit().putInt("mode", v).apply()

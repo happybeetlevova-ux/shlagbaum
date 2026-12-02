@@ -5,10 +5,13 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.ImageView
@@ -34,7 +37,7 @@ class PanelActivity : Activity() {
     private fun build() {
         val count = Prefs.count(this)
         val mode = Prefs.mode(this)
-        val landscape = resources.displayMetrics.widthPixels > resources.displayMetrics.heightPixels
+        val landscape = resources.configuration.screenWidthDp > resources.configuration.screenHeightDp
         // В альбомной ориентации — до 3 кнопок в ряд, в портретной — по 1–2
         val perRow = if (landscape) minOf(count, 3) else if (count >= 4) 2 else 1
 
@@ -42,6 +45,14 @@ class PanelActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(0xFF121212.toInt())
             setPadding(dp(12), dp(12), dp(12), dp(12))
+            if (Build.VERSION.SDK_INT >= 30) {
+                setOnApplyWindowInsetsListener { view, insets ->
+                    val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                    view.setPadding(dp(12) + bars.left, dp(12) + bars.top,
+                        dp(12) + bars.right, dp(12) + bars.bottom)
+                    insets
+                }
+            }
         }
 
         val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
@@ -52,6 +63,8 @@ class PanelActivity : Activity() {
         top.addView(TextView(this).apply {
             text = "Настройки"; textSize = 16f; setTextColor(0xFFB0B0B0.toInt())
             setPadding(dp(16), dp(10), dp(8), dp(10))
+            minHeight = dp(48)
+            gravity = Gravity.CENTER_VERTICAL
             setOnClickListener {
                 startActivity(Intent(this@PanelActivity, MainActivity::class.java)
                     .putExtra(MainActivity.EXTRA_FROM_PANEL, true))
@@ -72,6 +85,7 @@ class PanelActivity : Activity() {
         repeat(rest) { row!!.addView(View(this), LinearLayout.LayoutParams(0, MATCH_PARENT, 1f)) }
 
         setContentView(screen)
+        screen.requestApplyInsets()
     }
 
     private fun bigButton(i: Int, mode: Int): View {
@@ -95,13 +109,17 @@ class PanelActivity : Activity() {
         }
         if (showIcon) b.addView(ImageView(this).apply {
             setImageResource(Prefs.ICONS[ic]); setColorFilter(Color.WHITE)
-        }, LinearLayout.LayoutParams(dp(64), dp(64)))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }, LinearLayout.LayoutParams(dp(64), 0, 1f))
         if (showText) b.addView(TextView(this).apply {
-            text = Prefs.name(this@PanelActivity, i)
+            val name = Prefs.name(this@PanelActivity, i)
+            text = name
             setTextColor(Color.WHITE); setTypeface(typeface, Typeface.BOLD)
-            gravity = Gravity.CENTER; maxLines = 2
-            setAutoSizeTextTypeUniformWithConfiguration(14, 40, 1, TypedValue.COMPLEX_UNIT_SP)
-        }, LinearLayout.LayoutParams(MATCH_PARENT, dp(if (showIcon) 56 else 110)))
+            gravity = Gravity.CENTER
+            maxLines = if (name.any { it.isWhitespace() }) 2 else 1
+            ellipsize = TextUtils.TruncateAt.END
+            setAutoSizeTextTypeUniformWithConfiguration(10, 40, 1, TypedValue.COMPLEX_UNIT_SP)
+        }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
 
         return LinearLayout(this).apply {
             setPadding(dp(6), dp(6), dp(6), dp(6))

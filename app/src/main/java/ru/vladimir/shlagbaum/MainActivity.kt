@@ -2,6 +2,7 @@ package ru.vladimir.shlagbaum
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
@@ -11,11 +12,14 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.text.Editable
 import android.text.InputFilter
 import android.text.InputType
 import android.text.TextWatcher
+import android.text.util.Linkify
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -36,12 +40,18 @@ class MainActivity : Activity() {
     private val iconViews = Array(Prefs.MAX) { mutableListOf<View>() }
     private val blocks = mutableListOf<View>()
     private val countViews = mutableListOf<TextView>()
+    private val simBoxes = mutableListOf<LinearLayout>()
 
     private fun dp(v: Int) = TypedValue.applyDimension(
         TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        try {
+            Prefs.migrateNumbers(this)
+        } catch (_: NumberStorageException) {
+            Toast.makeText(this, "Не удалось открыть хранилище номеров", Toast.LENGTH_LONG).show()
+        }
 
         // По значку приложения сразу открываем крупные кнопки, если так настроено
         if (Prefs.startPanel(this) && !intent.getBooleanExtra(EXTRA_FROM_PANEL, false)) {
@@ -52,6 +62,7 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(12), dp(20), dp(24))
+            isFocusableInTouchMode = true
         }
         root.addView(appIconBlock())
         root.addView(countBlock())
@@ -65,7 +76,9 @@ class MainActivity : Activity() {
                 isChecked = Prefs.mode(this@MainActivity) == m
             })
         }
-        modes.setOnCheckedChangeListener { _, id -> Prefs.setMode(this, id - 1000); changed() }
+        modes.setOnCheckedChangeListener { _, id ->
+            if (id in 1000..1002) { Prefs.setMode(this, id - 1000); changed() }
+        }
         root.addView(modes)
         root.addView(hint("Если у кнопки не выбран значок, на ней будет название."))
 
@@ -82,6 +95,10 @@ class MainActivity : Activity() {
         })
         root.addView(hint("Изменения сохраняются автоматически и сразу появляются на виджете."))
         root.addView(carBlock())
+        root.addView(Button(this).apply {
+            text = "О приложении"
+            setOnClickListener { showAbout() }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(20) })
 
         // Зелёная шапка + прокручиваемые настройки. Отступы под системные панели
         // считаем сами: на Android 15 приложение рисуется на весь экран.
@@ -99,11 +116,7 @@ class MainActivity : Activity() {
         }
         setContentView(screen)
         setupSystemBars(screen, header, scroll)
-
-        if (CallApps.hasTelephony(this) &&
-            checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), 1)
-        }
+        root.requestFocus()
     }
 
     private fun buttonBlock(i: Int): View {
@@ -118,21 +131,44 @@ class MainActivity : Activity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             filters = arrayOf(InputFilter.LengthFilter(30))
             isSingleLine = true
-            addTextChangedListener(watcher { Prefs.setName(this@MainActivity, i, it.trim()) })
+            addTextChangedListener(watcher(refreshWidgets = true) { Prefs.setName(this@MainActivity, i, it.trim()) })
         })
 
         box.addView(label("Номер для звонка"))
         box.addView(EditText(this).apply {
-            setText(Prefs.phone(this@MainActivity, i))
-            hint = "+79001234567"
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            if (Build.VERSION.SDK_INT >= 30) importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO
+            isSaveEnabled = false
+            hint = "Введите номер"
             inputType = InputType.TYPE_CLASS_PHONE
             isSingleLine = true
-            addTextChangedListener(watcher { Prefs.setPhone(this@MainActivity, i, it.trim()) })
+            try {
+                setText(Prefs.phone(this@MainActivity, i))
+            } catch (_: NumberStorageException) {
+                error = "Не удалось прочитать номер. Введите его заново."
+            }
+            filters = arrayOf(InputFilter.LengthFilter(DialNumber.MAX_INPUT_LENGTH))
+            imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            addTextChangedListener(watcher {
+                try {
+                    Prefs.setPhone(this@MainActivity, i, it.trim())
+                    error = null
+                } catch (_: NumberStorageException) {
+                    error = "Номер не сохранён. Попробуйте ещё раз."
+                }
+            })
+            setOnFocusChangeListener { _, focused ->
+                if (!focused && error == null && text.isNotBlank() && DialNumber.normalize(text.toString()) == null) {
+                    error = "Укажите обычный телефонный номер"
+                }
+            }
         })
 
         if (CallApps.hasTelephony(this)) {
             box.addView(label("Звонить с SIM-карты"))
-            box.addView(simChooser(i))
+            val simBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            simBoxes += simBox
+            box.addView(simBox)
         }
 
         box.addView(label("Цвет"))
@@ -144,7 +180,10 @@ class MainActivity : Activity() {
             colorViews[i] += sw
             colors.addView(sw, LinearLayout.LayoutParams(dp(36), dp(36)).apply { rightMargin = dp(10) })
         }
-        box.addView(colors)
+        box.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(colors)
+        })
         markColors(i)
 
         box.addView(label("Значок"))
@@ -205,7 +244,26 @@ class MainActivity : Activity() {
         BarrierWidget.refreshAll(this)
     }
 
-    /** Настройки для магнитолы: экран с кнопками и приложение для звонков. */
+    private fun showAbout() {
+        val version = packageManager.getPackageInfo(packageName, 0).versionName
+        AlertDialog.Builder(this)
+            .setTitle("О приложении")
+            .setMessage("Шлагбаум · версия $version\n\nЗвонки по сохранённым номерам с виджета или экрана крупных кнопок.")
+            .setPositiveButton("Закрыть", null)
+            .setNeutralButton("Политика конфиденциальности") { _, _ ->
+                val policy = assets.open("privacy.md").bufferedReader().use { it.readText() }
+                    .substringAfter('\n').trim().replace(Regex("(?m)^## "), "")
+                val dialog = AlertDialog.Builder(this)
+                    .setTitle("Политика конфиденциальности")
+                    .setMessage(policy)
+                    .setPositiveButton("Закрыть", null)
+                    .show()
+                dialog.findViewById<TextView>(android.R.id.message)?.let { Linkify.addLinks(it, Linkify.WEB_URLS) }
+            }
+            .show()
+    }
+
+    /** Настройки крупной панели. Вызовы обрабатывает системный телефон. */
     private fun carBlock(): View {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         box.addView(header("Магнитола и экран с кнопками"), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
@@ -221,68 +279,82 @@ class MainActivity : Activity() {
             setOnClickListener { startActivity(Intent(this@MainActivity, PanelActivity::class.java)) }
         })
 
-        box.addView(label("Через какое приложение звонить"))
-        val apps = CallApps.list(this)
-        val saved = Prefs.callApp(this)
-        val options = mutableListOf("" to "Автоматически")
-        apps.forEach { options += it.pkg to "${it.label}  (${it.pkg})" }
-        if (saved.isNotEmpty() && apps.none { it.pkg == saved }) options += saved to "$saved — не найдено"
-        val group = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
-        options.forEachIndexed { k, (pkg, t) ->
-            group.addView(RadioButton(this).apply {
-                id = 5000 + k; text = t; textSize = 14f; isChecked = pkg == saved
-            })
-        }
-        group.setOnCheckedChangeListener { _, id -> Prefs.setCallApp(this, options[id - 5000].first) }
-        box.addView(group)
+        box.addView(label("Приложение для звонков"))
+        box.addView(TextView(this).apply { text = getString(R.string.system_phone); textSize = 15f })
         box.addView(hint(if (CallApps.hasTelephony(this))
-            "На телефоне оставьте «Автоматически». На магнитоле выберите её Bluetooth-«Телефон»."
+            "Звонки выполняет системный телефон Android."
         else
-            "Это устройство звонит через телефон по Bluetooth. Выберите приложение «Телефон» / «Bluetooth» " +
-                "магнитолы. Если номер только открывается, нажмите в нём кнопку вызова."))
+            "Подключите смартфон по Bluetooth. Если открылась клавиатура телефона, подтвердите вызов вручную."))
         return box
     }
 
     /** Выбор SIM-карты для кнопки. */
-    private fun simChooser(i: Int): View {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val saved = Prefs.sim(this, i)
-        val cards = Sim.cards(this)
-
-        val options = mutableListOf(-1 to "Как в телефоне")
-        cards.forEach { options += it.slot to it.label }
-        if (saved >= 0 && cards.none { it.slot == saved }) options += saved to "SIM ${saved + 1} — сейчас не найдена"
-
-        val group = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
-        options.forEach { (value, text) ->
-            group.addView(RadioButton(this).apply {
-                id = 3000 + i * 10 + value + 1
-                this.text = text; textSize = 15f
-                isChecked = value == saved
-            })
-        }
-        group.setOnCheckedChangeListener { _, id -> Prefs.setSim(this, i, (id - 3000) % 10 - 1) }
-        box.addView(group)
-
-        when {
-            !Sim.hasPermission(this) -> box.addView(TextView(this).apply {
-                text = "Разрешить выбор SIM-карты"
-                textSize = 15f; setTextColor(GREEN)
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
-                setPadding(0, dp(6), 0, dp(6))
-                setOnClickListener {
-                    requestPermissions(arrayOf(Manifest.permission.READ_PHONE_STATE), REQ_SIM)
+    private fun refreshSimChoosers() {
+        if (simBoxes.isEmpty()) return
+        val hasPermission = Sim.hasPermission(this)
+        val cards = Sim.cards(this).distinctBy { it.slot }
+        simBoxes.forEachIndexed { index, box ->
+            box.removeAllViews()
+            val saved = Prefs.sim(this, index)
+            val options = mutableListOf(-1 to "Как в телефоне")
+            cards.forEach { options += it.slot to it.label }
+            if (saved >= 0 && cards.none { it.slot == saved }) {
+                options += saved to "SIM ${saved + 1} — сейчас недоступна"
+            }
+            val group = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
+            val values = options.associate { (value, title) ->
+                val button = RadioButton(this).apply {
+                    id = View.generateViewId()
+                    text = title
+                    textSize = 15f
                 }
+                group.addView(button)
+                button.id to value
+            }
+            group.check(values.entries.firstOrNull { it.value == saved }?.key ?: View.NO_ID)
+            group.setOnCheckedChangeListener { _, id ->
+                values[id]?.let { Prefs.setSim(this, index, it) }
+            }
+            box.addView(group)
+            if (!hasPermission) box.addView(Button(this).apply {
+                text = "Разрешить выбор SIM-карты"
+                setOnClickListener { explainSimPermission() }
             })
-            cards.size <= 1 -> box.addView(hint("В телефоне одна SIM-карта — выбирать не нужно."))
+            else if (cards.isEmpty()) box.addView(hint("Android не сообщил об активных SIM-картах."))
         }
-        return box
+    }
+
+    private fun explainSimPermission() {
+        val canRequest = !Prefs.simPermissionAsked(this) ||
+            shouldShowRequestPermissionRationale(Manifest.permission.READ_PHONE_STATE)
+        AlertDialog.Builder(this)
+            .setTitle("Выбор SIM-карты")
+            .setMessage("Разрешение нужно, чтобы узнать активные SIM-карты и выбрать, с какой звонить. Можно оставить «Как в телефоне».")
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton(if (canRequest) "Разрешить" else "Настройки Android") { _, _ ->
+                if (canRequest) {
+                    Prefs.markSimPermissionAsked(this)
+                    requestPermissions(arrayOf(Manifest.permission.READ_PHONE_STATE), REQ_SIM)
+                } else {
+                    val settings = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", packageName, null))
+                    if (!CallApps.launch(this, settings)) {
+                        Toast.makeText(this, "Откройте разрешения приложения в настройках Android",
+                            Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            .show()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshSimChoosers()
     }
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, res: IntArray) {
         super.onRequestPermissionsResult(code, perms, res)
-        // После разрешения перестраиваем экран, чтобы появились SIM-карты
-        if (code == REQ_SIM && res.firstOrNull() == PackageManager.PERMISSION_GRANTED) recreate()
+        if (code == REQ_SIM) refreshSimChoosers()
     }
 
     /** Выбор количества кнопок: ряд «1 2 3 4 5 6». */
@@ -362,13 +434,12 @@ class MainActivity : Activity() {
 
     private fun setAppIcon(k: Int) {
         if (k == currentAppIcon()) return
-        aliases.forEachIndexed { j, a ->
-            packageManager.setComponentEnabledSetting(
-                ComponentName(this, packageName + a),
-                if (j == k) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                PackageManager.DONT_KILL_APP)
-        }
+        packageManager.setComponentEnabledSetting(
+            ComponentName(this, packageName + aliases[k]),
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+        packageManager.setComponentEnabledSetting(
+            ComponentName(this, packageName + aliases[1 - k]),
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
         markAppIcon()
         Toast.makeText(this, "Значок приложения изменён", Toast.LENGTH_SHORT).show()
     }
@@ -415,9 +486,12 @@ class MainActivity : Activity() {
 
     private fun pin(cls: Class<*>) {
         val mgr = AppWidgetManager.getInstance(this)
-        if (mgr.isRequestPinAppWidgetSupported) {
-            mgr.requestPinAppWidget(ComponentName(this, cls), null, null)
-        } else {
+        val requested = try {
+            mgr.isRequestPinAppWidgetSupported && mgr.requestPinAppWidget(ComponentName(this, cls), null, null)
+        } catch (_: IllegalStateException) {
+            false
+        }
+        if (!requested) {
             Toast.makeText(this,
                 "Добавьте вручную: долгое нажатие на рабочий стол → Виджеты → Шлагбаум",
                 Toast.LENGTH_LONG).show()
@@ -429,10 +503,13 @@ class MainActivity : Activity() {
         BarrierWidget.refreshAll(this)
     }
 
-    private fun watcher(onChange: (String) -> Unit) = object : TextWatcher {
+    private fun watcher(refreshWidgets: Boolean = false, onChange: (String) -> Unit) = object : TextWatcher {
         override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
         override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-        override fun afterTextChanged(s: Editable?) { onChange(s?.toString() ?: ""); BarrierWidget.refreshAll(this@MainActivity) }
+        override fun afterTextChanged(s: Editable?) {
+            onChange(s?.toString().orEmpty())
+            if (refreshWidgets) BarrierWidget.refreshAll(this@MainActivity)
+        }
     }
 
     private fun header(t: String) = TextView(this).apply {
