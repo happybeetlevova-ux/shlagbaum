@@ -72,8 +72,8 @@ object Prefs {
     fun color(ctx: Context, i: Int): Int =
         sp(ctx).getInt("color_$i", i % COLORS.size).takeIf { it in COLORS.indices } ?: i % COLORS.size
     fun icon(ctx: Context, i: Int): Int = sp(ctx).getInt("icon_$i", 0).coerceIn(ICONS.indices)
-    /** С какой SIM звонить: -1 — как в телефоне, иначе номер слота с нуля. */
-    fun sim(ctx: Context, i: Int): Int = sp(ctx).getInt("sim_$i", -1)
+    /** С какой SIM звонить: Android выбирает SIM сам либо используется номер слота с нуля. */
+    fun sim(ctx: Context, i: Int): Int = sp(ctx).getInt("sim_$i", Sim.DEFAULT_SLOT)
     fun setSim(ctx: Context, i: Int, v: Int) = sp(ctx).edit().putInt("sim_$i", v).apply()
 
     /** Открывать экран с кнопками при запуске. На магнитоле — по умолчанию да. */

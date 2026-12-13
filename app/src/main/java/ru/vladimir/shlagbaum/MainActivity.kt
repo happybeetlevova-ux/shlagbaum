@@ -165,7 +165,6 @@ class MainActivity : Activity() {
         })
 
         if (CallApps.hasTelephony(this)) {
-            box.addView(label("Звонить с SIM-карты"))
             val simBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             simBoxes += simBox
             box.addView(simBox)
@@ -280,8 +279,12 @@ class MainActivity : Activity() {
         })
 
         box.addView(label("Приложение для звонков"))
-        box.addView(TextView(this).apply { text = getString(R.string.system_phone); textSize = 15f })
-        box.addView(hint(if (CallApps.hasTelephony(this))
+        val cellular = CallApps.hasTelephony(this)
+        box.addView(TextView(this).apply {
+            text = getString(if (cellular) R.string.system_phone else R.string.bluetooth_phone)
+            textSize = 15f
+        })
+        box.addView(hint(if (cellular)
             "Звонки выполняет системный телефон Android."
         else
             "Подключите смартфон по Bluetooth. Если открылась клавиатура телефона, подтвердите вызов вручную."))
@@ -292,36 +295,58 @@ class MainActivity : Activity() {
     private fun refreshSimChoosers() {
         if (simBoxes.isEmpty()) return
         val hasPermission = Sim.hasPermission(this)
-        val cards = Sim.cards(this).distinctBy { it.slot }
+        val activeSlots = Sim.cards(this).map { it.slot }.distinct()
+        val savedSlots = simBoxes.indices.map { Prefs.sim(this, it) }
+        val offerAccess = !hasPermission && (Sim.mayHaveMultipleSlots(this) || savedSlots.any { it >= 0 })
         simBoxes.forEachIndexed { index, box ->
             box.removeAllViews()
-            val saved = Prefs.sim(this, index)
-            val options = mutableListOf(-1 to "Как в телефоне")
-            cards.forEach { options += it.slot to it.label }
-            if (saved >= 0 && cards.none { it.slot == saved }) {
-                options += saved to "SIM ${saved + 1} — сейчас недоступна"
-            }
-            val group = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
-            val values = options.associate { (value, title) ->
-                val button = RadioButton(this).apply {
-                    id = View.generateViewId()
-                    text = title
-                    textSize = 15f
+            val saved = savedSlots[index]
+            when (Sim.settingsMode(activeSlots, saved)) {
+                Sim.SettingsMode.HIDDEN -> Unit
+                Sim.SettingsMode.CHOOSE -> {
+                    box.addView(label(getString(R.string.sim_title)))
+                    box.addView(simChoices(index, activeSlots, saved))
+                    if (saved >= 0 && saved !in activeSlots) {
+                        box.addView(hint(getString(R.string.sim_unavailable, saved + 1)))
+                    }
                 }
-                group.addView(button)
-                button.id to value
+                Sim.SettingsMode.SAVED_UNAVAILABLE -> {
+                    box.addView(hint(getString(R.string.sim_unavailable, saved + 1)))
+                    box.addView(Button(this).apply {
+                        setText(R.string.sim_use_default)
+                        setOnClickListener {
+                            Prefs.setSim(this@MainActivity, index, Sim.DEFAULT_SLOT)
+                            refreshSimChoosers()
+                        }
+                    })
+                }
             }
-            group.check(values.entries.firstOrNull { it.value == saved }?.key ?: View.NO_ID)
-            group.setOnCheckedChangeListener { _, id ->
-                values[id]?.let { Prefs.setSim(this, index, it) }
-            }
-            box.addView(group)
-            if (!hasPermission) box.addView(Button(this).apply {
-                text = "Разрешить выбор SIM-карты"
+            if (index == 0 && offerAccess) box.addView(Button(this).apply {
+                setText(R.string.sim_access)
                 setOnClickListener { explainSimPermission() }
             })
-            else if (cards.isEmpty()) box.addView(hint("Android не сообщил об активных SIM-картах."))
         }
+    }
+
+    private fun simChoices(index: Int, activeSlots: List<Int>, saved: Int): RadioGroup {
+        val group = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
+        val values = (listOf(Sim.DEFAULT_SLOT) + activeSlots).associate { slot ->
+            val button = RadioButton(this).apply {
+                id = View.generateViewId()
+                text = if (slot == Sim.DEFAULT_SLOT) getString(R.string.sim_default)
+                    else getString(R.string.sim_slot, slot + 1)
+                textSize = 15f
+            }
+            group.addView(button)
+            button.id to slot
+        }
+        group.check(values.entries.firstOrNull { it.value == saved }?.key ?: View.NO_ID)
+        group.setOnCheckedChangeListener { _, id ->
+            val slot = values[id] ?: return@setOnCheckedChangeListener
+            Prefs.setSim(this, index, slot)
+            if (saved >= 0 && saved !in activeSlots) refreshSimChoosers()
+        }
+        return group
     }
 
     private fun explainSimPermission() {
@@ -329,7 +354,7 @@ class MainActivity : Activity() {
             shouldShowRequestPermissionRationale(Manifest.permission.READ_PHONE_STATE)
         AlertDialog.Builder(this)
             .setTitle("Выбор SIM-карты")
-            .setMessage("Разрешение нужно, чтобы узнать активные SIM-карты и выбрать, с какой звонить. Можно оставить «Как в телефоне».")
+            .setMessage("Разрешение позволяет увидеть активные SIM-карты и выбрать линию для кнопки. Если для кнопки не выбрана отдельная SIM, линию определяет Android.")
             .setNegativeButton("Отмена", null)
             .setPositiveButton(if (canRequest) "Разрешить" else "Настройки Android") { _, _ ->
                 if (canRequest) {

@@ -1,6 +1,13 @@
 <resources>
     <string name="app_name">Шлагбаум</string>
     <string name="system_phone">Телефон</string>
+    <string name="bluetooth_phone">Звонок через подключённый телефон</string>
+    <string name="sim_title">Звонить с SIM-карты</string>
+    <string name="sim_default">SIM по умолчанию</string>
+    <string name="sim_slot">SIM %1$d</string>
+    <string name="sim_unavailable">SIM %1$d сейчас недоступна</string>
+    <string name="sim_access">Разрешить выбор SIM-карты</string>
+    <string name="sim_use_default">Использовать SIM по умолчанию</string>
     <string name="widget_desc">Кнопки в ряд для открытия шлагбаумов звонком</string>
     <string name="widget_desc_col">Кнопки столбиком для открытия шлагбаумов звонком</string>
 </resources>

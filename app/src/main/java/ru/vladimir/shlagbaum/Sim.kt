@@ -13,12 +13,34 @@ import android.telephony.TelephonyManager
 
 /** Работа с SIM-картами: список карт и выбор, с какой звонить. */
 object Sim {
+    const val DEFAULT_SLOT = -1
 
     /** slot — номер слота с нуля (SIM 1 = 0). */
-    data class Card(val slot: Int, val subId: Int, val label: String)
+    data class Card(val slot: Int, val subId: Int)
+
+    internal enum class SettingsMode { HIDDEN, CHOOSE, SAVED_UNAVAILABLE }
+
+    internal fun settingsMode(activeSlots: List<Int>, savedSlot: Int): SettingsMode = when {
+        activeSlots.size > 1 -> SettingsMode.CHOOSE
+        savedSlot >= 0 && savedSlot !in activeSlots -> SettingsMode.SAVED_UNAVAILABLE
+        else -> SettingsMode.HIDDEN
+    }
 
     fun hasPermission(ctx: Context) =
         ctx.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+
+    @Suppress("DEPRECATION")
+    fun mayHaveMultipleSlots(ctx: Context): Boolean {
+        val tel = ctx.getSystemService(TelephonyManager::class.java) ?: return true
+        return try {
+            val count = if (Build.VERSION.SDK_INT >= 30) tel.activeModemCount else tel.phoneCount
+            count > 1
+        } catch (_: SecurityException) {
+            true
+        } catch (_: UnsupportedOperationException) {
+            true
+        }
+    }
 
     @SuppressLint("MissingPermission")
     fun cards(ctx: Context): List<Card> {
@@ -28,11 +50,7 @@ object Sim {
             (sm.activeSubscriptionInfoList ?: emptyList())
                 .filter { it.simSlotIndex >= 0 && (Build.VERSION.SDK_INT < 29 || !it.isOpportunistic) }
                 .sortedBy { it.simSlotIndex }
-                .map {
-                    val op = (it.carrierName ?: it.displayName ?: "").toString().trim()
-                    Card(it.simSlotIndex, it.subscriptionId,
-                        "SIM ${it.simSlotIndex + 1}" + if (op.isNotEmpty()) " · $op" else "")
-                }
+                .map { Card(it.simSlotIndex, it.subscriptionId) }
         } catch (e: SecurityException) {
             emptyList()
         } catch (e: UnsupportedOperationException) {

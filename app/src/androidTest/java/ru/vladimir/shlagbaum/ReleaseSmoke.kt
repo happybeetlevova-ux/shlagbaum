@@ -43,7 +43,7 @@ class ReleaseSmoke : Instrumentation() {
         check(prefs.all.isEmpty()) { "Для теста требуется чистая установка" }
         val sample = "+1 (202) 555-0138"
         val testHandler = context.packageName
-        check(prefs.edit().putString("phone_0", sample).putString("phone_5", sample)
+        check(prefs.edit().putString("phone_0", sample).putString("phone_5", sample).putInt("sim_1", 1)
             .putString("call_app", testHandler).commit())
         Prefs.setStartPanel(ctx, false)
         val main = startActivitySync(Intent(Intent.ACTION_MAIN)
@@ -78,6 +78,13 @@ class ReleaseSmoke : Instrumentation() {
             check(findLabel(settings, "Через какое приложение звонить") == null)
             check(findLabel(settings, "Приложение для звонков") != null)
             check(findLabel(settings, ctx.getString(R.string.system_phone)) != null)
+            check(findLabel(settings, ctx.getString(R.string.sim_title)) == null)
+            check(findLabel(settings, ctx.getString(R.string.sim_unavailable, 2)) != null)
+            check(Prefs.sim(ctx, 1) == 1) { "Недоступную SIM нельзя переключать автоматически" }
+            val reset = checkNotNull(findLabel(settings, ctx.getString(R.string.sim_use_default)))
+            check(reset.performClick())
+            check(Prefs.sim(ctx, 1) == Sim.DEFAULT_SLOT)
+            check(findLabel(settings, ctx.getString(R.string.sim_unavailable, 2)) == null)
         }
 
         assertText("Количество кнопок")

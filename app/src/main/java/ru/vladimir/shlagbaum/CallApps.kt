@@ -7,16 +7,24 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.telecom.TelecomManager
+import android.telephony.TelephonyManager
 
 /** Системное телефонное приложение, включая звонилку магнитолы. */
 object CallApps {
     private const val SYSTEM_HANDLER = PackageManager.MATCH_DEFAULT_ONLY or PackageManager.MATCH_SYSTEM_ONLY
     data class PhoneRoute(val dial: Intent?, val call: Intent?)
 
+    @Suppress("DEPRECATION")
     fun hasTelephony(ctx: Context): Boolean {
+        // SIM магнитолы TEYES используется для интернета, звонит сопряжённый телефон.
+        if (listOf(Build.MANUFACTURER, Build.BRAND, Build.MODEL).any { it.contains("TEYES", ignoreCase = true) }) {
+            return false
+        }
         val pm = ctx.packageManager
-        return pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY) &&
-            (Build.VERSION.SDK_INT < 33 || pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_CALLING))
+        if (!pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) return false
+        if (Build.VERSION.SDK_INT >= 33 && !pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_CALLING)) return false
+        val telephony = ctx.getSystemService(TelephonyManager::class.java) ?: return false
+        return if (Build.VERSION.SDK_INT >= 35) telephony.isDeviceVoiceCapable else telephony.isVoiceCapable
     }
 
     fun phoneRoute(ctx: Context, uri: Uri): PhoneRoute? {
