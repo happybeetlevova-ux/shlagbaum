@@ -76,7 +76,7 @@ class ReleaseSmoke : Instrumentation() {
         runOnMainSync {
             val settings = main.window.decorView
             check(findLabel(settings, "Через какое приложение звонить") == null)
-            check(findLabel(settings, "Приложение для звонков") != null)
+            check(findLabel(settings, ctx.getString(R.string.call_route_title)) != null)
             check(findLabel(settings, ctx.getString(R.string.system_phone)) != null)
             check(findLabel(settings, ctx.getString(R.string.sim_title)) == null)
             check(findLabel(settings, ctx.getString(R.string.sim_unavailable, 2)) != null)
@@ -94,6 +94,34 @@ class ReleaseSmoke : Instrumentation() {
         assertText("Открыть номер")
         check(ctx.checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED)
         runOnMainSync { call.finish() }
+
+        // Повторяем настройку с фото: в кнопке сохранена SIM, которую устройство не видит.
+        // Без READ_PHONE_STATE вызов с заданным слотом блокируется до TelecomManager.
+        Prefs.setPhone(ctx, 1, sample)
+        Prefs.setSim(ctx, 1, 0)
+        uiAutomation.grantRuntimePermission(ctx.packageName, Manifest.permission.CALL_PHONE)
+        val unavailableSim = launch(CallActivity::class.java, CallActivity.EXTRA_INDEX, 1)
+        assertText("SIM 1 недоступна")
+        runOnMainSync { unavailableSim.finish() }
+
+        runOnMainSync {
+            val settings = main.window.decorView
+            val bluetooth = checkNotNull(findLabel(settings, ctx.getString(R.string.bluetooth_switch)))
+            check(bluetooth.performClick())
+            check(Prefs.callViaBluetooth(ctx))
+            check(findLabel(settings, ctx.getString(R.string.sim_unavailable, 1))?.isShown == false)
+        }
+        val bluetoothCall = launch(CallActivity::class.java, CallActivity.EXTRA_INDEX, 1)
+        assertText(ctx.getString(R.string.bluetooth_unavailable))
+        check(Prefs.sim(ctx, 1) == 0) { "Режим Bluetooth не должен менять настройку SIM" }
+        runOnMainSync { bluetoothCall.finish() }
+        runOnMainSync {
+            val settings = main.window.decorView
+            val bluetooth = checkNotNull(findLabel(settings, ctx.getString(R.string.bluetooth_switch)))
+            check(bluetooth.performClick())
+            check(!Prefs.callViaBluetooth(ctx))
+            check(findLabel(settings, ctx.getString(R.string.sim_unavailable, 1))?.isShown == true)
+        }
 
         runOnMainSync {
             val about = findLabel(main.window.decorView, "О приложении")

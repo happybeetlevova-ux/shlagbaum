@@ -64,6 +64,7 @@ class MainActivity : Activity() {
             setPadding(dp(20), dp(12), dp(20), dp(24))
             isFocusableInTouchMode = true
         }
+        root.addView(callRouteBlock())
         root.addView(appIconBlock())
         root.addView(countBlock())
 
@@ -164,11 +165,9 @@ class MainActivity : Activity() {
             }
         })
 
-        if (CallApps.hasTelephony(this)) {
-            val simBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            simBoxes += simBox
-            box.addView(simBox)
-        }
+        val simBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        simBoxes += simBox
+        box.addView(simBox)
 
         box.addView(label("Цвет"))
         val colors = LinearLayout(this)
@@ -278,22 +277,44 @@ class MainActivity : Activity() {
             setOnClickListener { startActivity(Intent(this@MainActivity, PanelActivity::class.java)) }
         })
 
-        box.addView(label("Приложение для звонков"))
-        val cellular = CallApps.hasTelephony(this)
-        box.addView(TextView(this).apply {
-            text = getString(if (cellular) R.string.system_phone else R.string.bluetooth_phone)
+        return box
+    }
+
+    private fun callRouteBlock(): View {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(label(getString(R.string.call_route_title)))
+        val status = TextView(this).apply {
             textSize = 15f
-        })
-        box.addView(hint(if (cellular)
-            "Звонки выполняет системный телефон Android."
-        else
-            "Подключите смартфон по Bluetooth. Если открылась клавиатура телефона, подтвердите вызов вручную."))
+        }
+        val help = hint(getString(R.string.bluetooth_hint))
+        fun updateRoute(bluetooth: Boolean) {
+            status.setText(if (bluetooth) R.string.bluetooth_phone else R.string.system_phone)
+            help.visibility = if (bluetooth) View.VISIBLE else View.GONE
+        }
+        val bluetooth = Prefs.callViaBluetooth(this)
+        if (CallApps.hasTelephony(this)) {
+            box.addView(Switch(this).apply {
+                setText(R.string.bluetooth_switch)
+                textSize = 15f
+                isChecked = bluetooth
+                setOnCheckedChangeListener { _, on ->
+                    Prefs.setCallViaBluetooth(this@MainActivity, on)
+                    updateRoute(on)
+                    refreshSimChoosers()
+                }
+            })
+        }
+        box.addView(status)
+        box.addView(help)
+        updateRoute(bluetooth)
         return box
     }
 
     /** Выбор SIM-карты для кнопки. */
     private fun refreshSimChoosers() {
-        if (simBoxes.isEmpty()) return
+        val bluetooth = Prefs.callViaBluetooth(this)
+        simBoxes.forEach { it.visibility = if (bluetooth) View.GONE else View.VISIBLE }
+        if (bluetooth) return
         val hasPermission = Sim.hasPermission(this)
         val activeSlots = Sim.cards(this).map { it.slot }.distinct()
         val savedSlots = simBoxes.indices.map { Prefs.sim(this, it) }

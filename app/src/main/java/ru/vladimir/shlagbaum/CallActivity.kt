@@ -51,18 +51,11 @@ class CallActivity : Activity() {
         }
 
         val uri = Uri.fromParts("tel", number, null)
-        val phone = CallApps.phoneRoute(this, uri)
-        val dial = phone?.dial
-        if (!CallApps.hasTelephony(this)) {
-            val call = phone?.call
-            when {
-                call != null && hasCallPermission() && CallApps.launch(this, call) -> finish()
-                call != null && !hasCallPermission() -> explainPermission(dial)
-                dial != null && CallApps.launch(this, dial) -> finish()
-                else -> done("Телефон на магнитоле недоступен. Проверьте подключение по Bluetooth.")
-            }
+        if (Prefs.callViaBluetooth(this)) {
+            callViaBluetooth(uri)
             return
         }
+        val dial = CallApps.phoneRoute(this, uri)?.dial
         if (!hasCallPermission()) {
             explainPermission(dial)
             return
@@ -79,6 +72,30 @@ class CallActivity : Activity() {
         }
         if (placeCall(uri, extras)) finish()
         else offerManual("Не удалось начать звонок", "Проверьте, доступны ли исходящие звонки.", dial)
+    }
+
+    private fun callViaBluetooth(uri: Uri) {
+        val phone = CallApps.bluetoothRoute(this, uri)
+        val call = phone?.call
+        val dial = phone?.dial
+        when {
+            call != null && hasCallPermission() && CallApps.launch(this, call) -> finish()
+            call != null && !hasCallPermission() -> explainPermission(dial)
+            dial != null && CallApps.launch(this, dial) -> finish()
+            else -> {
+                val launcher = CallApps.bluetoothPhoneLauncher(this)
+                AlertDialog.Builder(this)
+                    .setTitle(R.string.bluetooth_unavailable)
+                    .setMessage(if (launcher == null) R.string.bluetooth_no_handler else R.string.bluetooth_manual)
+                    .setPositiveButton("Настройки") { _, _ -> openSettings() }
+                    .setNegativeButton("Отмена") { _, _ -> finish() }
+                    .setOnCancelListener { finish() }
+                    .also { if (launcher != null) {
+                        it.setNeutralButton(R.string.bluetooth_open_phone) { _, _ -> openDialer(launcher) }
+                    } }
+                    .show()
+            }
+        }
     }
 
     private fun hasCallPermission() =

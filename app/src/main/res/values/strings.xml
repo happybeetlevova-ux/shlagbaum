@@ -1,7 +1,14 @@
 <resources>
     <string name="app_name">Шлагбаум</string>
-    <string name="system_phone">Телефон</string>
+    <string name="call_route_title">Откуда звонить</string>
+    <string name="system_phone">SIM этого устройства</string>
     <string name="bluetooth_phone">Звонок через подключённый телефон</string>
+    <string name="bluetooth_switch">Звонить через Bluetooth-телефон</string>
+    <string name="bluetooth_hint">Подключите смартфон к магнитоле для звонков. SIM для вызова выбирает смартфон.</string>
+    <string name="bluetooth_unavailable">Bluetooth-звонилка недоступна</string>
+    <string name="bluetooth_no_handler">Откройте штатное приложение «Телефон» на магнитоле и проверьте, что смартфон подключён для звонков. Некоторые прошивки принимают номер только при ручном наборе в этом приложении.</string>
+    <string name="bluetooth_manual">Наберите номер вручную в штатном приложении магнитолы. Номер из кнопки открыть не удалось.</string>
+    <string name="bluetooth_open_phone">Открыть Bluetooth-телефон</string>
     <string name="sim_title">Звонить с SIM-карты</string>
     <string name="sim_default">SIM по умолчанию</string>
     <string name="sim_slot">SIM %1$d</string>

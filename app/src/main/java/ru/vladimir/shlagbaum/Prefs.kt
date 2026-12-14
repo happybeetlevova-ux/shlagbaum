@@ -76,9 +76,14 @@ object Prefs {
     fun sim(ctx: Context, i: Int): Int = sp(ctx).getInt("sim_$i", Sim.DEFAULT_SLOT)
     fun setSim(ctx: Context, i: Int, v: Int) = sp(ctx).edit().putInt("sim_$i", v).apply()
 
+    fun callViaBluetooth(ctx: Context): Boolean =
+        !CallApps.hasTelephony(ctx) || sp(ctx).getBoolean("call_via_bluetooth", CallApps.prefersBluetooth(ctx))
+    fun setCallViaBluetooth(ctx: Context, enabled: Boolean) =
+        sp(ctx).edit().putBoolean("call_via_bluetooth", enabled).apply()
+
     /** Открывать экран с кнопками при запуске. На магнитоле — по умолчанию да. */
     fun startPanel(ctx: Context): Boolean =
-        sp(ctx).getBoolean("start_panel", !CallApps.hasTelephony(ctx))
+        sp(ctx).getBoolean("start_panel", CallApps.prefersBluetooth(ctx))
     fun setStartPanel(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("start_panel", v).apply()
 
     fun callPermissionAsked(ctx: Context): Boolean = sp(ctx).getBoolean("asked_call_permission", false)

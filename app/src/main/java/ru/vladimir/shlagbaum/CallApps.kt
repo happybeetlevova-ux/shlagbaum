@@ -3,6 +3,7 @@ package ru.vladimir.shlagbaum
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -12,19 +13,44 @@ import android.telephony.TelephonyManager
 /** Системное телефонное приложение, включая звонилку магнитолы. */
 object CallApps {
     private const val SYSTEM_HANDLER = PackageManager.MATCH_DEFAULT_ONLY or PackageManager.MATCH_SYSTEM_ONLY
+    private const val FYT_PHONE = "com.syu.bt"
     data class PhoneRoute(val dial: Intent?, val call: Intent?)
 
     @Suppress("DEPRECATION")
     fun hasTelephony(ctx: Context): Boolean {
-        // SIM магнитолы TEYES используется для интернета, звонит сопряжённый телефон.
-        if (listOf(Build.MANUFACTURER, Build.BRAND, Build.MODEL).any { it.contains("TEYES", ignoreCase = true) }) {
-            return false
-        }
         val pm = ctx.packageManager
         if (!pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) return false
         if (Build.VERSION.SDK_INT >= 33 && !pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_CALLING)) return false
         val telephony = ctx.getSystemService(TelephonyManager::class.java) ?: return false
         return if (Build.VERSION.SDK_INT >= 35) telephony.isDeviceVoiceCapable else telephony.isVoiceCapable
+    }
+
+    fun prefersBluetooth(ctx: Context): Boolean =
+        isTeyes() || hasFytPhone(ctx.packageManager) || !hasTelephony(ctx)
+
+    fun bluetoothRoute(ctx: Context, uri: Uri): PhoneRoute? {
+        val pm = ctx.packageManager
+        // На FYT звонком смартфона управляет штатная Bluetooth-звонилка.
+        if (hasFytPhone(pm)) return routeInPackage(pm, uri, FYT_PHONE)
+        if (!isTeyes() && !hasTelephony(ctx)) return phoneRoute(ctx, uri)
+        return null
+    }
+
+    fun bluetoothPhoneLauncher(ctx: Context): Intent? {
+        val pm = ctx.packageManager
+        return if (hasFytPhone(pm)) pm.getLaunchIntentForPackage(FYT_PHONE) else null
+    }
+
+    private fun isTeyes(): Boolean =
+        listOf(Build.MANUFACTURER, Build.BRAND, Build.MODEL).any { it.contains("TEYES", ignoreCase = true) }
+
+    private fun hasFytPhone(pm: PackageManager): Boolean {
+        val app = try {
+            pm.getApplicationInfo(FYT_PHONE, 0)
+        } catch (_: PackageManager.NameNotFoundException) {
+            return false
+        }
+        return app.enabled && app.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
     }
 
     fun phoneRoute(ctx: Context, uri: Uri): PhoneRoute? {
