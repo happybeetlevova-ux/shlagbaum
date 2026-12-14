@@ -68,4 +68,7 @@ for name in 01-settings 02-panel 03-about 04-panel-landscape; do
     passed=false
   fi
 done
-test "$passed" = true
+if [[ "$passed" != true ]]; then
+  "$adb" -s "$device" logcat -b crash -d -s AndroidRuntime
+  exit 1
+fi

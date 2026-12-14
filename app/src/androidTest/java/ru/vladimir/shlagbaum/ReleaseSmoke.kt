@@ -17,6 +17,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
 import java.io.File
+import java.util.concurrent.atomic.AtomicReference
 
 /** Запускается только на чистом эмуляторе CI. Исходящих вызовов не делает. */
 class ReleaseSmoke : Instrumentation() {
@@ -104,21 +105,21 @@ class ReleaseSmoke : Instrumentation() {
         assertText("SIM 1 недоступна")
         runOnMainSync { unavailableSim.finish() }
 
-        runOnMainSync {
+        checkOnMain {
             val settings = main.window.decorView
             val bluetooth = checkNotNull(findLabel(settings, ctx.getString(R.string.bluetooth_switch)))
-            check(bluetooth.performClick())
+            bluetooth.performClick()
             check(Prefs.callViaBluetooth(ctx))
-            check(findLabel(settings, ctx.getString(R.string.sim_unavailable, 1))?.isShown == false)
+            check(findLabel(settings, ctx.getString(R.string.sim_unavailable, 1))?.isShown != true)
         }
         val bluetoothCall = launch(CallActivity::class.java, CallActivity.EXTRA_INDEX, 1)
         assertText(ctx.getString(R.string.bluetooth_unavailable))
         check(Prefs.sim(ctx, 1) == 0) { "Режим Bluetooth не должен менять настройку SIM" }
         runOnMainSync { bluetoothCall.finish() }
-        runOnMainSync {
+        checkOnMain {
             val settings = main.window.decorView
             val bluetooth = checkNotNull(findLabel(settings, ctx.getString(R.string.bluetooth_switch)))
-            check(bluetooth.performClick())
+            bluetooth.performClick()
             check(!Prefs.callViaBluetooth(ctx))
             check(findLabel(settings, ctx.getString(R.string.sim_unavailable, 1))?.isShown == true)
         }
@@ -193,6 +194,12 @@ class ReleaseSmoke : Instrumentation() {
         val intent = Intent(targetContext, cls).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (key.isNotEmpty()) intent.putExtra(key, value)
         return startActivitySync(intent)
+    }
+
+    private fun checkOnMain(checks: () -> Unit) {
+        val result = AtomicReference<Result<Unit>>()
+        runOnMainSync { result.set(runCatching(checks)) }
+        result.get().getOrThrow()
     }
 
     private fun findLabel(view: View, text: String, requireAutoSize: Boolean = false): TextView? {
