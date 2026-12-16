@@ -41,19 +41,26 @@ for flag in window_animation_scale transition_animation_scale animator_duration_
 done
 "$adb" -s "$device" install app/build/outputs/apk/debug/app-debug.apk
 "$adb" -s "$device" install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+"$adb" -s "$device" install build/paid/app/outputs/apk/debug/app-debug.apk
+"$adb" -s "$device" install build/paid/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+
+original_package=ru.vladimir.shlagbaum
+paid_package=ru.vladimir.shlagbaum.paid
 run_smoke() {
-  local mode="$1" log="$RUNNER_TEMP/release-smoke-$1.txt"
+  local package="$1" mode="$2"
+  local log="$RUNNER_TEMP/release-smoke-$package-$mode.txt"
   if ! timeout 120 "$adb" -s "$device" shell am instrument -w -e mode "$mode" \
-    ru.vladimir.shlagbaum.test/ru.vladimir.shlagbaum.ReleaseSmoke | tee "$log"; then
+    "$package.test/ru.vladimir.shlagbaum.ReleaseSmoke" | tee "$log"; then
     return 1
   fi
   grep -q RELEASE_SMOKE_OK "$log"
 }
 
 passed=true
-if run_smoke portrait; then
+if run_smoke "$original_package" portrait && run_smoke "$paid_package" portrait; then
   "$adb" -s "$device" shell wm size 1280x720
-  run_smoke landscape || passed=false
+  run_smoke "$original_package" landscape || passed=false
+  run_smoke "$paid_package" landscape || passed=false
 else
   passed=false
 fi

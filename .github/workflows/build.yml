@@ -27,6 +27,8 @@ jobs:
           cache-disabled: true
       - name: Собрать и проверить
         run: gradle --no-daemon :app:testDebugUnitTest :app:lintRelease :app:assembleRelease :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Собрать и проверить платную версию
+        run: gradle --no-daemon -PpaidEdition=true :app:testDebugUnitTest :app:lintRelease :app:assembleRelease :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Подписать прежним ключом и зашифровать APK
         id: sign
         if: >-
@@ -44,29 +46,44 @@ jobs:
           fi
           umask 077
           signing_dir="$(mktemp -d "$RUNNER_TEMP/shlagbaum-sign.XXXXXX")"
-          trap 'rm -f -- "$signing_dir/release.jks" "$signing_dir/Shlagbaum.apk" "$signing_dir/Shlagbaum.apk.idsig"; rmdir -- "$signing_dir"' EXIT
+          trap 'rm -f -- "$signing_dir/release.jks" "$signing_dir/Shlagbaum.apk" "$signing_dir/Shlagbaum-paid.apk"; rmdir -- "$signing_dir"' EXIT
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$signing_dir/release.jks"
           unset KEYSTORE_B64
           build_tools="$ANDROID_HOME/build-tools/35.0.0"
-          apk="$signing_dir/Shlagbaum.apk"
-          "$build_tools/apksigner" sign --ks "$signing_dir/release.jks" --ks-key-alias shlagbaum \
-            --ks-pass env:KEYSTORE_PASS --key-pass env:KEYSTORE_PASS --v4-signing-enabled false \
-            --out "$apk" app/build/outputs/apk/release/app-release-unsigned.apk
+          sign_and_encrypt() {
+            local unsigned_apk="$1" package="$2" name="$3" output="$4"
+            local apk="$signing_dir/$name"
+            "$build_tools/apksigner" sign --ks "$signing_dir/release.jks" --ks-key-alias shlagbaum \
+              --ks-pass env:KEYSTORE_PASS --key-pass env:KEYSTORE_PASS --v4-signing-enabled false \
+              --out "$apk" "$unsigned_apk"
+            "$build_tools/zipalign" -c -v 4 "$apk"
+            "$build_tools/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/signer.txt"
+            grep -Fx 'Signer #1 certificate SHA-256 digest: c980a72f598ee82b3719c019da877c983598b7173d5e316f0f38a86b55f1912c' "$RUNNER_TEMP/signer.txt"
+            "$build_tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+            grep -F "package: name='$package'" "$RUNNER_TEMP/badging.txt"
+            mkdir -p "$output"
+            (cd "$signing_dir" && sha256sum "$name") > "$output/SHA256SUMS"
+            node tools/secure-artifact.mjs encrypt rustore/artifact-recipient.pem "$apk" "$output/$name.enc"
+          }
+          sign_and_encrypt app/build/outputs/apk/release/app-release-unsigned.apk \
+            ru.vladimir.shlagbaum Shlagbaum.apk release-output
+          sign_and_encrypt build/paid/app/outputs/apk/release/app-release-unsigned.apk \
+            ru.vladimir.shlagbaum.paid Shlagbaum-paid.apk build/rustore-paid
           unset KEYSTORE_PASS
-          "$build_tools/zipalign" -c -v 4 "$apk"
-          "$build_tools/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/signer.txt"
-          grep -Fx 'Signer #1 certificate SHA-256 digest: c980a72f598ee82b3719c019da877c983598b7173d5e316f0f38a86b55f1912c' "$RUNNER_TEMP/signer.txt"
-          "$build_tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
-          grep "^package: name='ru.vladimir.shlagbaum'" "$RUNNER_TEMP/badging.txt"
-          mkdir -p release-output
-          sha256sum "$apk" | awk '{print $1 "  Shlagbaum.apk"}' > release-output/SHA256SUMS
-          node tools/secure-artifact.mjs encrypt rustore/artifact-recipient.pem "$apk" release-output/Shlagbaum.apk.enc
       - name: Сохранить зашифрованный APK
         if: steps.sign.outcome == 'success'
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
           name: shlagbaum-rustore-encrypted
           path: release-output/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Сохранить зашифрованный APK платной версии
+        if: steps.sign.outcome == 'success'
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: shlagbaum-rustore-paid-encrypted
+          path: build/rustore-paid/
           if-no-files-found: error
           retention-days: 7
       - name: Проверить сценарии на эмуляторе и снять экраны

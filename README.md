@@ -12,4 +12,6 @@ Android-виджет: открыть шлагбаум одним нажатие�
 
 GitHub Actions проверяет сборку и подпись. Подписанный кандидат для RuStore сохраняется в зашифрованном виде. Публичный тег `latest` относится к ранее выпущенной версии.
 
+Для отдельной платной карточки RuStore используется `gradle -PpaidEdition=true :app:assembleRelease`. Пакет этой сборки — `ru.vladimir.shlagbaum.paid`. GitHub Actions сохраняет её отдельно в артефакте `shlagbaum-rustore-paid-encrypted`.
+
 [Политика конфиденциальности](app/src/main/assets/privacy.md) · [Материалы для RuStore](rustore/Карточка.md)

@@ -3,13 +3,18 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val paidEdition = providers.gradleProperty("paidEdition").orNull == "true"
+if (paidEdition) {
+    layout.buildDirectory.set(rootProject.layout.buildDirectory.dir("paid/app"))
+}
+
 android {
     namespace = "ru.vladimir.shlagbaum"
     compileSdk = 35
     buildToolsVersion = "35.0.0"
 
     defaultConfig {
-        applicationId = "ru.vladimir.shlagbaum"
+        applicationId = if (paidEdition) "ru.vladimir.shlagbaum.paid" else "ru.vladimir.shlagbaum"
         minSdk = 26
         targetSdk = 35
         versionCode = 10
